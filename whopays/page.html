@@ -60,7 +60,7 @@ dialog pre{border:0;padding:0;margin:14px 0}
 <h2>Documents on file</h2>
 <ul id="docs"></ul>
 <div class="row"><button type="button" id="add">Add a document</button><input type="file" id="file" accept=".pdf,.txt,application/pdf,text/plain" hidden></div>
-<p class="soft" style="margin-top:12px">Add up to 3 PDFs or text files, 4 MB each. Only this browser can see them. Their text is sent to Pinecone and to Google's free Gemini service, which may use it to improve its products, so please don't add private documents.</p>
+<p class="soft" style="margin-top:12px">Add up to 3 PDFs or text files, 4 MB each. PDFs are opened on a separate Sprite with no keys or internet access, which is wiped after each one. Only this browser can see your documents. Their text is sent to Pinecone and to Google's free Gemini service, which may use it to improve its products, so please don't add private documents.</p>
 </main>
 <dialog id="doc" aria-labelledby="doctitle"><h2 id="doctitle" style="margin-top:0"></h2><pre id="doctext"></pre><button id="docclose">Close</button></dialog>
 <script>
