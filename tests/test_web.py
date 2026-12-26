@@ -11,7 +11,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 from tests.test_engine import CARD, CRACK, DOCS, HOME, TODAY, WARRANTY
-from whopays import engine, remind, web
+from whopays import engine, pdf, remind, web
 
 
 class FakeBox:
@@ -41,7 +41,7 @@ class Web(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.box = FakeBox()
-        self.app = web.App(self.box, DOCS, Path(self.folder.name), lambda: TODAY)
+        self.app = web.App(self.box, DOCS, Path(self.folder.name), lambda: TODAY, pdf.parse)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), web.handler(self.app))
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
 

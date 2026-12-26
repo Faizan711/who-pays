@@ -13,6 +13,7 @@ from pathlib import Path
 from . import agent, claims, drill, pdf, remind, search
 from .documents import load_folder
 from .gateway import Gateway, ServiceError
+from .room import Room
 from .shelf import MOST, VISITOR, Shelf
 
 ROOT = Path(__file__).parent.parent
@@ -45,10 +46,11 @@ class Refused(Exception):
 
 
 class App:
-    def __init__(self, gateway, documents, folder, today=date.today):
+    def __init__(self, gateway, documents, folder, today=date.today, open_pdf=None):
         self.gateway, self.documents, self.today = gateway, documents, today
         self.cases = claims.Cases(Path(folder) / "cases")
         self.shelf, self.shelving = Shelf(Path(folder) / "shelf"), threading.Lock()
+        self.open_pdf = open_pdf or Room(folder).read
         self.limits = {"hear": Limit(40), "case": Limit(40), "box": Limit(15), "upload": Limit(20)}
 
     def use(self, name):
@@ -85,7 +87,7 @@ class App:
     def upload(self, visitor, name, content):
         self.use("upload")
         try:
-            pages = pdf.read_pages(content)
+            pages = pdf.read_pages(content, self.open_pdf)
         except pdf.Unreadable as error:
             raise Refused(422, str(error)) from None
         with self.shelving:

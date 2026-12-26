@@ -1,7 +1,7 @@
 """Get the text out of an uploaded file.
 
-PDFs are untrusted, so they are parsed in a separate process with an empty
-environment and limits on time and memory.
+PDFs are untrusted. They are opened only on the sealed Sprite, in a separate
+process with an empty environment and limits on time and memory.
 """
 import io
 import json
@@ -25,17 +25,24 @@ def tidy(page):
     return re.sub(r"[ \t]+", " ", page).strip()
 
 
-def read_pages(content):
+def parse(content):
+    """Used on the sealed Sprite. Returns the text of each page."""
+    try:
+        done = subprocess.run([sys.executable, "-m", "whopays.pdf"], input=content, capture_output=True,
+                              timeout=25, cwd=Path(__file__).parent.parent,
+                              env={"PYTHONPATH": os.environ.get("PYTHONPATH", "")})
+        pages = json.loads(done.stdout)
+    except (subprocess.TimeoutExpired, ValueError):
+        raise Unreadable("I couldn't read that PDF.") from None
+    if isinstance(pages, int):
+        raise Unreadable(f"That PDF has {pages} pages. The limit is {MAX_PAGES}.")
+    return pages
+
+
+def read_pages(content, open_pdf):
+    """`open_pdf` turns PDF bytes into pages somewhere safe; see room.py."""
     if content.startswith(b"%PDF-"):
-        try:
-            done = subprocess.run([sys.executable, "-m", "whopays.pdf"], input=content, capture_output=True,
-                                  timeout=25, cwd=Path(__file__).parent.parent,
-                                  env={"PYTHONPATH": os.environ.get("PYTHONPATH", "")})
-            pages = json.loads(done.stdout)
-        except (subprocess.TimeoutExpired, ValueError):
-            raise Unreadable("I couldn't read that PDF. It may be damaged or password-protected.") from None
-        if isinstance(pages, int):
-            raise Unreadable(f"That PDF has {pages} pages. The limit is {MAX_PAGES}.")
+        pages = open_pdf(content)
     else:
         try:
             pages = content.decode("utf-8").split("\f")
