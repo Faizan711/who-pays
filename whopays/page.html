@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who Pays?</title>
+<style>
+:root{--ink:#16211d;--soft:#56645e;--line:#c9d2cd;--ground:#edf1ee;--sheet:#fff;--mark:#ffe45c;--go:#0d5f46;--bad:#9b2c1f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:clamp(2.6rem,9vw,4.4rem);line-height:1;letter-spacing:-.04em;margin:0 0 12px}
+h2{font-size:1.15rem;margin:36px 0 12px}
+p{margin:0 0 12px;max-width:62ch}
+.soft{color:var(--soft)}
+mark{background:var(--mark);color:inherit;padding:.08em .15em}
+label{display:block;font-weight:600;margin:28px 0 8px}
+textarea,input{width:100%;font:inherit;color:inherit;padding:12px;border:1.5px solid var(--ink);border-radius:4px;background:var(--sheet)}
+textarea{min-height:112px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+button{font:inherit;font-weight:600;min-height:46px;padding:8px 18px;border-radius:4px;border:1.5px solid var(--ink);background:var(--sheet);color:var(--ink);cursor:pointer}
+button.main{background:var(--go);border-color:var(--go);color:#fff}
+button.rec{background:var(--bad);border-color:var(--bad);color:#fff}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #2b6fd6;outline-offset:2px}
+button.link{border:0;background:none;padding:0;min-height:32px;text-decoration:underline;font-weight:400}
+#docs{list-style:none;padding:0;margin:0}
+#docs li,.claim{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.claim p{margin:0;flex:1 1 300px}
+a{color:inherit}
+audio{width:100%}
+#status{min-height:1.6em;margin-top:14px}
+.answer{font-size:clamp(1.6rem,5vw,2.3rem);line-height:1.2;font-weight:700;letter-spacing:-.02em;margin:0 0 8px;max-width:none}
+.source{background:var(--sheet);border:1px solid var(--line);border-radius:4px;padding:18px;margin-bottom:12px}
+.source h3{margin:0;font-size:1.02rem}
+.source .why{font-weight:600;margin:4px 0 10px}
+blockquote{margin:0 0 10px;font-family:Georgia,serif}
+blockquote button{font-family:system-ui,sans-serif;font-size:.88rem}
+pre{white-space:pre-wrap;font:15px/1.55 Georgia,serif;background:var(--sheet);border:1px solid var(--line);border-radius:4px;padding:18px;margin:0}
+dialog{width:min(680px,94vw);max-height:86vh;border:1.5px solid var(--ink);border-radius:4px;color:var(--ink);padding:22px}
+dialog::backdrop{background:#16211d99}
+dialog pre{border:0;padding:0;margin:14px 0}
+</style>
+<main>
+<h1>Who Pays?</h1>
+<p>Something broke, got stolen or went wrong. Say what happened, and this agent checks every warranty, policy and card benefit on file for one that <mark>owes you money</mark>.</p>
+<p class="soft">This demo uses fictional documents. Please don't enter real personal details.</p>
+<section id="claims"></section>
+<form id="form">
+<label for="said">What happened?</label>
+<textarea id="said" maxlength="1500" required placeholder="I dropped my phone yesterday and the screen cracked. The repair is $290. I bought it on November 2."></textarea>
+<div class="row"><button class="main" id="go">Find out who pays</button><button type="button" id="mic">Record a voice note</button></div>
+</form>
+<div id="status" role="status"></div>
+<section id="out" aria-live="polite"></section>
+<h2>Documents on file</h2>
+<ul id="docs"></ul>
+<div class="row"><button type="button" id="add">Add a document</button><input type="file" id="file" accept=".pdf,.txt,application/pdf,text/plain" hidden></div>
+<p class="soft" style="margin-top:12px">Add up to 3 PDFs or text files, 4 MB each. Only this browser can see them. Their text is sent to Pinecone and to Google's free Gemini service, which may use it to improve its products, so please don't add private documents.</p>
+</main>
+<dialog id="doc" aria-labelledby="doctitle"><h2 id="doctitle" style="margin-top:0"></h2><pre id="doctext"></pre><button id="docclose">Close</button></dialog>
+<script>
+const $=id=>document.getElementById(id), out=$('out'), status=$('status');
+const money=c=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:c%100?2:0});
+const day=s=>new Date(s+'T12:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+async function api(path,body,type='application/json'){
+  let r;try{r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':type},body:type==='application/json'?JSON.stringify(body):body})}
+  catch{throw Error("I couldn't reach the agent. Check your connection and try again.")}
+  const d=await r.json().catch(()=>({error:'Something went wrong. Please try again.'}));if(!r.ok)throw Error(d.error);return d}
+async function busy(message,work){status.textContent=message;$('go').disabled=true;try{await work();status.textContent=''}catch(e){status.textContent=e.message}finally{$('go').disabled=false}}
+async function showPage(doc,q){await busy('Opening the document…',async()=>{
+  const d=await api('/api/documents/'+doc),box=$('doctext'),page=q?d.pages[q.page-1]:d.pages.join('\n\n');
+  $('doctitle').textContent=d.title+(q?', page '+q.page:'');if(!q){box.textContent=page;$('doc').showModal();return}
+  const pattern=q.text.trim().split(/\s+/).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/['‘’]/g,"['‘’]")).join('\\s+');
+  const hit=page.match(new RegExp(pattern,'i'));box.replaceChildren();
+  if(hit)box.append(page.slice(0,hit.index),el('mark',hit[0]),page.slice(hit.index+hit[0].length));else box.append(page);
+  $('doc').showModal()})}
+$('docclose').onclick=()=>$('doc').close();
+const names={likely:'Likely to pay',needs_info:'Need one more detail',unproven:"Can't confirm",too_late:'Too late',not_worth_it:'Not worth claiming',no:'No'};
+function quote(doc,q){const b=el('blockquote'),l=el('button','See page '+q.page,'link');b.append(el('mark',q.text),' ',l);l.type='button';l.onclick=()=>showPage(doc,q);return b}
+function show(c){
+  out.replaceChildren();const best=c.decisions[0],f=c.facts;
+  const ask=best&&best.status==='needs_info';
+  if(best&&best.status==='likely'){out.append(el('p',best.title+' likely owes you '+money(best.payout)+'.','answer'));
+    if(best.deadline)out.append(el('p','Claim by '+day(best.deadline)+'. The provider makes the final decision.'))}
+  else if(ask)out.append(el('p',best.why,'answer'));
+  else out.append(el('p','Nobody on file looks likely to pay for this.','answer'));
+  out.append(el('p','What I understood: '+[f.item,f.cause,f.happened&&'on '+day(f.happened),f.purchased&&'bought '+day(f.purchased),f.cost!=null&&money(f.cost)].filter(Boolean).join(', ')+'. If that is wrong, edit your description and try again.','soft'));
+  if(ask){const form=el('form'),l=el('label','Your answer'),i=el('input'),b=el('button','Continue','main'),r=el('div',null,'row');i.id='more';i.required=true;l.htmlFor='more';r.append(b);form.append(l,i,r);
+    form.onsubmit=e=>{e.preventDefault();$('said').value=$('said').value.trim()+'\n'+best.why+' '+i.value;look()};out.append(form)}
+  out.append(el('h2','What I checked'));
+  for(const d of c.decisions){const s=el('div',null,'source');s.append(el('h3',d.title),el('p',names[d.status]+'. '+d.why,'why'));
+    d.evidence.forEach(q=>s.append(quote(d.doc,q)));
+    if(d.status==='likely'&&d.conditions.length){s.append(el('p','Check these apply to you:','why'));d.conditions.forEach(q=>s.append(quote(d.doc,q)))}out.append(s)}
+  if(c.not_read.length)out.append(el('p',c.not_read.length+' other document(s) looked unrelated and were not read.','soft'));
+  if(c.letter){out.append(el('h2','Your claim letter'),el('pre',c.letter));const r=el('div',null,'row'),b=el('button','Approve and save to Box','main');r.append(b);out.append(r,el('p','Nothing is sent to the provider.','soft'));
+    b.onclick=()=>{b.disabled=true;busy('Saving to Box…',async()=>{try{await api('/api/approve',{id:c.id});b.textContent='Saved to Box';await mine()}catch(e){b.disabled=false;throw e}})}}}
+const look=()=>busy('Reading your documents…',async()=>show(await api('/api/cases',{said:$('said').value,today:new Date().toLocaleDateString('en-CA')})));
+$('form').onsubmit=e=>{e.preventDefault();look()};
+function row(text,...actions){const r=el('div',null,'claim');r.append(el('p',text),...actions);return r}
+function act(text,label,work){const b=el('button',text,'link');b.type='button';b.setAttribute('aria-label',label);b.onclick=work;return b}
+function fill(m){
+  $('docs').replaceChildren(...m.documents.map(d=>{const li=el('li');li.append(act(d.title,'Read '+d.title,()=>showPage(d.id)));
+    li.append(d.yours?act('Remove','Remove '+d.title,()=>busy('Removing…',async()=>fill(await api('/api/remove',{id:d.id})))):el('span','Sample','soft'));return li}));
+  $('add').disabled=m.documents.filter(d=>d.yours).length>=m.room;
+  $('claims').replaceChildren();if(!m.claims.length)return;$('claims').append(el('h2','Your claims'));
+  for(const c of m.claims){const left=c.deadline&&Math.ceil((new Date(c.deadline+'T23:59')-new Date())/864e5)-1;
+    const when=c.done?'Sent':!c.deadline?'No deadline found':left<0?'The deadline has passed':left===0?'Due today':left===1?'Due tomorrow':left+' days left, due '+day(c.deadline);
+    const actions=[];if(!c.done){if(c.deadline){const a=el('a','Add to calendar');a.href='/api/calendar/'+c.id+'.ics';a.download='claim-deadline.ics';actions.push(a)}
+      actions.push(act('Mark as sent','Mark the '+c.item+' claim as sent',()=>busy('Updating…',async()=>fill(await api('/api/done',{id:c.id})))))}
+    $('claims').append(row(money(c.payout)+' for '+c.item+', '+c.title+'. '+when+'.',...actions));
+    if(!c.done&&c.reminder){$('claims').append(el('p',c.reminder.text));if(c.reminder.voice){const a=el('audio');a.controls=true;a.preload='none';a.src='/api/voice/'+c.id;$('claims').append(a)}}}}
+const mine=async()=>fill(await api('/api/mine'));
+mine().catch(e=>status.textContent=e.message);
+$('add').onclick=()=>$('file').click();
+$('file').onchange=()=>{const f=$('file').files[0];$('file').value='';if(!f)return;
+  if(f.size>4e6){status.textContent='That file is larger than 4 MB.';return}
+  busy('Reading '+f.name+'…',async()=>{let r;try{r=await fetch('/api/documents',{method:'POST',headers:{'X-Name':encodeURIComponent(f.name)},body:f})}catch{throw Error("I couldn't upload that. Please try again.")}
+    const d=await r.json().catch(()=>({error:'Something went wrong. Please try again.'}));if(!r.ok)throw Error(d.error);fill(d)}).then(()=>{if(!status.textContent)status.textContent='Added. I will check it from now on.'})};
+let rec;$('mic').onclick=async()=>{const m=$('mic');
+  if(rec){rec.stop();return}
+  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch{status.textContent="I can't use the microphone. Allow it in your browser, or type instead.";return}
+  const parts=[];rec=new MediaRecorder(stream);const stop=setTimeout(()=>rec&&rec.stop(),60000);
+  rec.ondataavailable=e=>parts.push(e.data);
+  rec.onstop=()=>{clearTimeout(stop);stream.getTracks().forEach(t=>t.stop());const type=rec.mimeType||'audio/webm';rec=null;m.textContent='Record a voice note';m.className='';
+    busy('Listening back…',async()=>{const h=await api('/api/hear',new Blob(parts,{type}),type);$('said').value=h.text;$('said').focus()}).then(()=>{if(!status.textContent)status.textContent='Is this what you said? Fix anything I misheard, then continue.'})};
+  rec.start();m.textContent='Stop recording';m.className='rec';status.textContent='Recording. Stops after one minute.'};
+</script>
+</html>
