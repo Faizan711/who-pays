@@ -164,6 +164,9 @@ class Web(unittest.TestCase):
         self.open_case(CARD)
         self.assertEqual(self.call("/api/cases", {"said": "I dropped my phone"})[0], 429)
 
+    def test_drill(self):
+        self.assertEqual(sum(not r["accepted"] for r in self.call("/api/drill")[1]), 4)
+
     def test_page_and_documents_load(self):
         self.assertIn(b"Who Pays?", self.call("/")[1])
         self.assertEqual(len(self.call("/api/documents/harbor-card-benefits")[1]["pages"]), 4)

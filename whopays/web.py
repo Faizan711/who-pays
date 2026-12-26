@@ -10,7 +10,7 @@ from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import agent, claims, pdf, remind, search
+from . import agent, claims, drill, pdf, remind, search
 from .documents import load_folder
 from .gateway import Gateway, ServiceError
 from .shelf import MOST, VISITOR, Shelf
@@ -212,6 +212,8 @@ def handler(app):
             who = self.visitor()
             if path == "/api/mine":
                 self.answer(lambda: app.mine(who))
+            elif path == "/api/drill":
+                self.answer(lambda: drill.run(app.documents))
             elif path.startswith("/api/calendar/"):
                 self.answer(lambda: remind.calendar(app.owned(who, path[14:].removesuffix(".ics"))).encode(),
                             "text/calendar; charset=utf-8")
