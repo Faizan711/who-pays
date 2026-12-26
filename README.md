@@ -48,11 +48,35 @@ altered numbers through the same checks and shows each one being blocked.
 | Persistent disk | Uploaded documents, claims and voice reminders survive sleep |
 | Sleep and wake | The page costs almost nothing while idle and wakes when someone visits |
 | Automations | A daily job wakes the Sprite to check deadlines |
+| Network policy | The Sprite that opens PDFs can't connect to anything |
+| Ephemeral disk and forks | That Sprite's disk is rebuilt from a clean copy after every PDF |
+| Service grants | The main Sprite may send it a file and stop it, and nothing else |
+
+## Opening PDFs safely
+
+A PDF from a stranger could exploit the software that reads it. The connectors keep API keys safe, but
+code running on the main Sprite could still *use* them. So the main Sprite never opens a PDF:
+
+```
+ who-pays (connectors)                 pdf-room (no connectors, no internet)
+ ---------------------                 -------------------------------------
+ upload ---------- PDF --------------> extract the text, with time and memory limits
+ check the reply <- page text --------
+ stop it --------------------------->  disk thrown away, rebuilt clean for the next PDF
+```
+
+If `pdf-room` can't be reached or wiped, the PDF isn't opened. There is no fallback. The text that
+comes back is still untrusted, which is why every quote and number is checked afterwards.
+
+**Credit:** the idea of opening documents on a separate, sealed Sprite and resetting it each time comes
+from [Airlock](https://github.com/FilippoGalli001/airlock) by Filippo Galli, which won Fly.io's
+Hacksgiving 2026. The code here is our own, and it resets by a cold stop of an ephemeral disk instead of
+a checkpoint restore.
 
 ## Privacy and safety
 
 - Each visitor gets a random cookie. Documents and claims are visible only to that visitor.
-- PDFs are parsed in a separate process with time and memory limits and an empty environment.
+- PDFs are opened only on the sealed Sprite described above.
 - Uploaded text goes to Pinecone and to Gemini's free tier, which may use it to improve Google's
   products. Don't upload private documents to the demo.
 - Nothing is ever sent to an insurer or card company.
@@ -74,7 +98,8 @@ You need a Fly.io account and accounts with Box, Deepgram, Google AI Studio and 
    ~/venv/bin/python -m whopays index
    ```
 
-5. Start the page and the daily reminder from your own machine:
+5. From your own machine, build the sealed PDF Sprite with `sh setup-pdf-room.sh`. Then start the page
+   and the daily reminder:
 
    ```sh
    fly sprites services register who-pays web --port 8080 --cwd /home/sprite/who-pays \
