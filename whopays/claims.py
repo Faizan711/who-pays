@@ -5,9 +5,19 @@ import json
 import re
 import secrets
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 from .engine import LIKELY, dollars
+
+
+def _day(text):
+    day = date.fromisoformat(text)
+    return f"{day:%B} {day.day}, {day.year}"
+
+
+def _start(text):
+    return text[:1].upper() + text[1:]
 
 
 def letter(case, documents):
@@ -17,15 +27,16 @@ def letter(case, documents):
     facts, doc = case["facts"], documents[best["doc"]]
     lines = [f"Claim under: {doc.title}", "", "To whom it may concern,", "",
              "I would like to make a claim for the following incident.", "",
-             f"Item: {facts['item']}", f"What happened: {facts['cause']}", f"Date: {facts['happened']}"]
+             f"Item: {_start(facts['item'])}", f"What happened: {_start(facts['cause'])}",
+             f"Date: {_day(facts['happened'])}"]
     if facts["purchased"]:
-        lines.append(f"Bought on: {facts['purchased']}")
+        lines.append(f"Bought on: {_day(facts['purchased'])}")
     lines += [f"Cost: {dollars(facts['cost'])}", "", "I believe these terms apply:"]
     lines += [f'- Page {q["page"]}: "{q["text"]}"' for q in best["evidence"]]
     lines += ["", f"By my reading, about {dollars(best['payout'])} is payable. Please confirm the amount.",
               "", "Please tell me if you need anything else.", "", "[Your name]", "[Policy or card reference]"]
     if best["deadline"]:
-        lines += ["", "---", f"Note to self: send by {best['deadline']}."]
+        lines += ["", "---", f"Note to self: send by {_day(best['deadline'])}."]
     if best["conditions"]:
         lines += ["Check before sending:"] + [f'- Page {q["page"]}: "{q["text"]}"' for q in best["conditions"]]
     return "\n".join(lines) + "\n"

@@ -69,7 +69,8 @@ class Web(unittest.TestCase):
     def test_claim_is_saved_only_after_approval_and_only_once(self):
         case = self.open_case(WARRANTY, HOME, CARD)
         self.assertIn("about $240 is payable", case["letter"])
-        self.assertIn("send by 2027-02-23", case["letter"])
+        self.assertIn("send by February 23, 2027", case["letter"])
+        self.assertIn("Item: Phone\nWhat happened: Dropped\nDate: December 25, 2026", case["letter"])
         self.assertEqual(self.box.saved, [])
         for _ in range(2):
             self.assertEqual(self.call("/api/approve", {"id": case["id"]})[0], 200)
