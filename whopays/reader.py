@@ -1,12 +1,18 @@
 """Gemini reads; it never decides. Everything it returns goes through engine.py."""
 import json
+import queue
+import threading
+import time
 from datetime import date
 
 from .engine import Incident, Proposal, Quote, Term
 from .gateway import ServiceError
 
-# Tried in order: free-tier models are sometimes overloaded.
-MODELS = ("gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite")
+# Free-tier calls sometimes fail or hang. The next model starts when one fails or HEDGE seconds pass,
+# and the first usable answer wins. "latest" is often the same model as the first, so it goes last.
+MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest")
+HEDGE = 3
+GIVE_UP = 30
 
 
 def _maybe(kind, **more):
@@ -47,20 +53,39 @@ def ask(gateway, rules, content, schema):
     request = {"systemInstruction": {"parts": [{"text": rules}]},
                "contents": [{"role": "user", "parts": [{"text": content}]}],
                "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema}}
-    problem = None
-    # Give up on a busy model quickly, but give the last one time to finish.
-    for model, wait in zip(MODELS, (8, 12, 30)):
+    answers = queue.Queue()
+
+    def attempt(model):
         try:
             reply = gateway.json("gemini", f"/v1beta/models/{model}:generateContent", request,
-                                 tries=1, timeout=wait)
+                                 tries=1, timeout=GIVE_UP)
             parts = reply["candidates"][0]["content"]["parts"]
-            return json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
+            answers.put((json.loads("".join(p.get("text", "") for p in parts if not p.get("thought"))), None))
         except ServiceError as error:
-            if error.status in (400, 401, 403):
-                raise
-            problem = error
-        except (KeyError, IndexError, ValueError):
-            problem = ServiceError("gemini", 200, "unusable answer")
+            answers.put((None, error))
+        except Exception:  # always report back, or ask() would wait for nothing
+            answers.put((None, ServiceError("gemini", 200, "unusable answer")))
+
+    waiting, running = list(MODELS), 0
+    problem = ServiceError("gemini", 0, "no reply")
+    deadline = time.monotonic() + GIVE_UP
+    while waiting or running:
+        if waiting:
+            threading.Thread(target=attempt, args=(waiting.pop(0),), daemon=True).start()
+            running += 1
+        left = deadline - time.monotonic()
+        try:
+            answer, error = answers.get(timeout=max(0, min(HEDGE, left) if waiting else left))
+        except queue.Empty:
+            if time.monotonic() >= deadline:
+                break
+            continue
+        running -= 1
+        if error is None:
+            return answer
+        if error.status in (400, 401, 403):
+            raise error
+        problem = error
     raise problem
 
 
